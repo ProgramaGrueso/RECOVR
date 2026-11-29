@@ -18,6 +18,9 @@ services:
   backend:
     build: ./backend
     restart: unless-stopped
+    # Solo en este equipo: al abrir la web por localhost, el navegador llama a la API en el 8095.
+    ports:
+      - "127.0.0.1:8095:8095"
     depends_on:
       db:
         condition: service_healthy

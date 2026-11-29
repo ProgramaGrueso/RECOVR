@@ -103,6 +103,8 @@ jobs:
             http://localhost:4200/api/publico/terapeutas -o terapeutas.json
           echo "API: $(jq length terapeutas.json) terapeutas publicados"
           curl --fail --silent --show-error http://localhost:4200/ | grep -o '<title>.*</title>'
+          curl --fail --silent --show-error -H 'Origin: http://localhost:4200' \
+            http://localhost:8095/api/publico/terapeutas -o /dev/null
           docker compose -f docker-compose.yml -f compose.cd.yml ps
 
       - name: Mostrar registros si algo falla
