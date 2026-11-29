@@ -1,0 +1,167 @@
+name: RECOVR CD Pipeline
+
+# Despliegue continuo: solo corre si el CI de main terminó en verde (o a mano).
+on:
+  workflow_run:
+    workflows: ["RECOVR CI Pipeline"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: cd-produccion
+  cancel-in-progress: false
+
+env:
+  # La misma versión que aprobó el CI.
+  VERSION: ${{ github.event.workflow_run.head_sha || github.sha }}
+  REGISTRO: ghcr.io/programagrueso
+
+jobs:
+  imagenes:
+    name: Publicar imagen ${{ matrix.servicio }} (GHCR)
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - servicio: backend
+            carpeta: backend
+          - servicio: web
+            carpeta: frontend
+    steps:
+      - name: Descargar el código aprobado
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.VERSION }}
+
+      - name: Preparar Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Iniciar sesión en GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Construir y publicar la imagen
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.carpeta }}
+          push: true
+          tags: |
+            ${{ env.REGISTRO }}/recovr-${{ matrix.servicio }}:latest
+            ${{ env.REGISTRO }}/recovr-${{ matrix.servicio }}:${{ env.VERSION }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.VERSION }}
+          cache-from: type=gha,scope=${{ matrix.servicio }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.servicio }}
+
+  prueba-humo:
+    name: Prueba de humo con contenedores
+    needs: imagenes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Descargar el código aprobado
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.VERSION }}
+
+      - name: Iniciar sesión en GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Levantar MySQL, backend y web con las imágenes publicadas
+        run: |
+          cat > compose.cd.yml <<YAML
+          services:
+            backend:
+              image: $REGISTRO/recovr-backend:$VERSION
+            web:
+              image: $REGISTRO/recovr-web:$VERSION
+          YAML
+          docker compose -f docker-compose.yml -f compose.cd.yml pull
+          docker compose -f docker-compose.yml -f compose.cd.yml up -d --no-build
+
+      - name: Comprobar la web y la API
+        run: |
+          curl --fail --silent --show-error --retry 40 --retry-delay 5 --retry-all-errors \
+            http://localhost:4200/api/publico/terapeutas -o terapeutas.json
+          echo "API: $(jq length terapeutas.json) terapeutas publicados"
+          curl --fail --silent --show-error http://localhost:4200/ | grep -o '<title>.*</title>'
+          curl --fail --silent --show-error -H 'Origin: http://localhost:4200' \
+            http://localhost:8095/api/publico/terapeutas -o /dev/null
+          docker compose -f docker-compose.yml -f compose.cd.yml ps
+
+      - name: Mostrar registros si algo falla
+        if: failure()
+        run: docker compose -f docker-compose.yml -f compose.cd.yml logs --tail=100
+
+      - name: Apagar los contenedores
+        if: always()
+        run: docker compose -f docker-compose.yml -f compose.cd.yml down -v
+
+  vercel:
+    name: Desplegar frontend en Vercel (producción)
+    needs: prueba-humo
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    environment:
+      name: produccion-vercel
+      url: https://recovr-mu.vercel.app
+    env:
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+    steps:
+      - name: Descargar el código aprobado
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.VERSION }}
+
+      - name: Preparar Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Instalar Vercel CLI
+        run: npm install --global vercel@63.1.2
+
+      - name: Traer la configuración del proyecto
+        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+
+      - name: Compilar para producción
+        run: vercel build --prod --token="$VERCEL_TOKEN"
+
+      - name: Publicar en producción
+        id: publicar
+        run: |
+          url=$(vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Verificar el sitio publicado
+        run: |
+          curl --fail --silent --show-error --retry 10 --retry-delay 5 --retry-all-errors \
+            https://recovr-mu.vercel.app/ | grep -o '<title>.*</title>'
+          {
+            echo "## Despliegue de RECOVR"
+            echo "- Versión: \`$VERSION\`"
+            echo "- Despliegue: ${{ steps.publicar.outputs.url }}"
+            echo "- Producción: https://recovr-mu.vercel.app"
+            echo "- Imágenes: \`$REGISTRO/recovr-backend\` y \`$REGISTRO/recovr-web\`"
+          } >> "$GITHUB_STEP_SUMMARY"
