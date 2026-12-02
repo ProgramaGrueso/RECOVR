@@ -10,7 +10,7 @@
 [![Docker](https://img.shields.io/badge/Docker_Compose-Enabled-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com/)
 [![Vercel](https://img.shields.io/badge/Vercel-Deployed-000000?style=for-the-badge&logo=vercel&logoColor=white)](https://vercel.com/)
 
-**RECOVR** es una solución digital integral de alta fidelidad diseñada para centros de bienestar somatosensorial, spas exclusivos y cabinas privadas de relajación. Combina una arquitectura de software robusta, desacoplada y orientada a micro-módulos con una interfaz web galardonada de estética **Dark Luxury / Vaporwave Bubblegum**, impulsada por renderizado 3D en WebGL, física elástica y micro-interacciones cinematográficas fluidas a 60 FPS estables.
+**RECOVR** es una solución digital integral de alta fidelidad diseñada para centros de bienestar somatosensorial, spas exclusivos y cabinas privadas de relajación. Combina una arquitectura de software robusta, desacoplada y orientada a micro-módulos con una interfaz web galardonada de estética **Vaporwave Bubblegum**, impulsada por renderizado 3D en WebGL, física elástica y micro-interacciones cinematográficas fluidas a 60 FPS estables.
 
 ---
 
@@ -27,7 +27,7 @@ RECOVR/
 │   └── pom.xml               # Configuración Maven y dependencias del sistema
 ├── frontend/                 # Aplicación SPA interactiva (Angular Standalone + Three.js)
 │   ├── src/app/              # Componentes standalone, páginas, servicios y directivas
-│   ├── src/styles/           # Tokens de diseño, mixins y temas Bubblegum/Dark Luxury
+│   ├── src/styles/           # Tokens de diseño, mixins y temas Bubblegum
 │   ├── public/               # Assets WebP optimizados, clips H.264 y Lab Awwwards (/PRUEBAS/)
 │   ├── GUIA_REPLICACION_FRONTEND.md # Manual maestro de replicación de efectos y rendimiento
 │   └── ARQUITECTURA.md       # Arquitectura técnica editorial y análisis de benchmarking
